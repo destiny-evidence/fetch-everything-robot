@@ -225,7 +225,6 @@ class CrossrefFetcher(BasePublisherFetcher):
                         )
                         found_pdfs.add(uid)
                         logger.info(f"Crossref download success for {uid}: {url}")
-                        await asyncio.sleep(self.wait_time_seconds)
                 else:
                     error_message = f"No valid PDF found via CrossRef for {doi=}:{uid=}"
                     logger.warning(error_message)
@@ -277,6 +276,8 @@ class CrossrefFetcher(BasePublisherFetcher):
                         doi=doi, uid=uid, fulltext_path=None, error=error_message
                     )
                 )
+            finally:
+                await asyncio.sleep(self.wait_time_seconds)
 
         logger.info(f"{len(found_pdfs)} full texts found via CrossRef!")
         return output_items
