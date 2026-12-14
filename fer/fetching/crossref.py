@@ -24,15 +24,18 @@ class CrossrefFetcher(BasePublisherFetcher):
     """Define a concrete fetcher for CrossRef full texts."""
 
     def __init__(
-        self, settings: Settings, wait_time_seconds: int = 2, timeout_seconds: int = 180
+        self,
+        settings: Settings,
+        wait_time_seconds: float = 0.1,
+        timeout_seconds: int = 180,
     ) -> None:
         """
         Initialise a CrossrefFetcher.
 
         Args:
             settings (Settings): The settings object to use for the fetcher.
-            wait_time_seconds (int, optional):
-                The number of seconds to wait between requests. Defaults to 2.
+            wait_time_seconds (float, optional):
+                The number of seconds to wait between requests. Defaults to 0.1.
             timeout_seconds (int): Number of seconds to define a timeout in
                 habanero Crossref requests. Defaults to 180 (3 minutes).
 
