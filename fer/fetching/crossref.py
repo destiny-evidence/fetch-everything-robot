@@ -1,6 +1,7 @@
 """Crossref Fetcher Module."""
 
 import asyncio
+import os
 from pathlib import Path
 
 from habanero import Crossref, RequestError
@@ -23,15 +24,18 @@ class CrossrefFetcher(BasePublisherFetcher):
     """Define a concrete fetcher for CrossRef full texts."""
 
     def __init__(
-        self, settings: Settings, wait_time_seconds: int = 2, timeout_seconds: int = 180
+        self,
+        settings: Settings,
+        wait_time_seconds: float = 0.1,
+        timeout_seconds: int = 180,
     ) -> None:
         """
         Initialise a CrossrefFetcher.
 
         Args:
             settings (Settings): The settings object to use for the fetcher.
-            wait_time_seconds (int, optional):
-                The number of seconds to wait between requests. Defaults to 2.
+            wait_time_seconds (float, optional):
+                The number of seconds to wait between requests. Defaults to 0.1.
             timeout_seconds (int): Number of seconds to define a timeout in
                 habanero Crossref requests. Defaults to 180 (3 minutes).
 
@@ -126,7 +130,7 @@ class CrossrefFetcher(BasePublisherFetcher):
         pdf_url: AnyUrl,
         filepath: Path,
         headers: dict | None = None,
-    ) -> Path | None:
+    ) -> Path:
         """
         Download one PDF from CrossRef.
 
@@ -137,10 +141,43 @@ class CrossrefFetcher(BasePublisherFetcher):
                 Defaults to None.
 
         Returns:
-            Path | None: The path to the downloaded PDF or None if download failed.
+            Path: The path to the downloaded PDF.
 
         """
-        return await stream_file(url=pdf_url, destination=filepath, headers=headers)
+        output_file_path = await stream_file(
+            url=pdf_url, destination=filepath, headers=headers
+        )
+        if output_file_path is None:
+            error_message = "CrossRef PDF download returned no file."
+            raise FullTextStreamError(error_message)
+        if not await self.pdf_content_valid(output_file_path):
+            output_file_path.unlink()
+            error_message = "CrossRef download has invalid PDF markers."
+            raise FullTextStreamError(error_message)
+        return output_file_path
+
+    async def pdf_content_valid(self, pdf_path: Path) -> bool:
+        """
+        Check if the PDF content is valid via content markers.
+
+        PDFs from CrossRef are occasionally just a bunch of HTML.
+        This method checks the PDF header and footer, but does not validate
+        the complete PDF structure.
+
+        Args:
+            pdf_path (Path): The path to the PDF file to check.
+
+        Returns:
+            bool: True if the PDF has the expected markers, False otherwise.
+
+        """
+        with pdf_path.open("rb") as pdf:
+            if pdf.read(5) != b"%PDF-":
+                return False
+            pdf.seek(0, os.SEEK_END)
+            pdf.seek(max(0, pdf.tell() - 1024))
+            last_bytes_whitespace_removed = pdf.read(1024).rstrip(b"\x00\t\n\x0c\r ")
+            return last_bytes_whitespace_removed.endswith(b"%%EOF")
 
     async def fetch_many_full_texts(
         self,
@@ -181,18 +218,16 @@ class CrossrefFetcher(BasePublisherFetcher):
                         output_file_path = await self.download_one_pdf(
                             AnyUrl(url), pdf_path
                         )
-                        if output_file_path:
-                            output_items.append(
-                                RetrievedFullText(
-                                    doi=doi,
-                                    uid=uid,
-                                    fulltext_path=output_file_path,
-                                    file_format="pdf",
-                                )
+                        output_items.append(
+                            RetrievedFullText(
+                                doi=doi,
+                                uid=uid,
+                                fulltext_path=output_file_path,
+                                file_format="pdf",
                             )
+                        )
                         found_pdfs.add(uid)
                         logger.info(f"Crossref download success for {uid}: {url}")
-                        await asyncio.sleep(self.wait_time_seconds)
                 else:
                     error_message = f"No valid PDF found via CrossRef for {doi=}:{uid=}"
                     logger.warning(error_message)
@@ -244,6 +279,8 @@ class CrossrefFetcher(BasePublisherFetcher):
                         doi=doi, uid=uid, fulltext_path=None, error=error_message
                     )
                 )
+            finally:
+                await asyncio.sleep(self.wait_time_seconds)
 
         logger.info(f"{len(found_pdfs)} full texts found via CrossRef!")
         return output_items
