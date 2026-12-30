@@ -46,7 +46,7 @@ docs = [
     "mkdocs-mermaid2-plugin>=1.2.1",
     "mkdocstrings",
     "mkdocstrings-python",
-    "pygments==2.21.0",
+    "pygments==2.21.1",
 ]
 test = [
     "fastapi[standard]>=0.141.1",
